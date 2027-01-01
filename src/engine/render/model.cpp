@@ -2,6 +2,8 @@
 #include "engine/render/model_shader.h"
 #include "engine/render/texture_filter.h"
 #include "engine/render/shader.h"
+#include <chrono>
+#include <cmath>
 #include <tuple>
 #include <cstring>
 #include <d3dcompiler.h>
@@ -195,7 +197,7 @@ void Painter::init(ID3D11Device* d) {
     };
     dyn(sizeof(ModelFrame), cb);
     dyn(kMaxBones * 64, co);
-    dyn(32, cm);
+    dyn(48, cm);
     CD3D11_SAMPLER_DESC sd(D3D11_DEFAULT);
     filterAsGame(sd);
     sd.AddressU = sd.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
@@ -329,9 +331,11 @@ void Painter::draw(ID3D11DeviceContext* x, const Model& m, const BoneMatrices& o
             models(x);
             ours = true;
         }
-        const float k[8] = {a.tint[0], a.tint[1], a.tint[2], (a.options & 64) ? -1.f : (a.options & 32)
+        static const auto born = std::chrono::steady_clock::now();
+        const float k[12] = {a.tint[0], a.tint[1], a.tint[2], (a.options & 64) ? -1.f : (a.options & 32)
             && a.color2 >= 0 ? 1.f : 0.f, float(a.color >= 0), float(a.normal >= 0), a.mra < 0 ? 0.f : (a.options & 32) ? 2.f
-            : 1.f, a.mode == 2 ? 1.f : 0.f};
+            : 1.f, a.mode == 2 ? 1.f : 0.f, float(a.options >> 16 & 15),
+            std::fmod(std::chrono::duration<float>(std::chrono::steady_clock::now() - born).count(), 3600.f), a.glow, 0};
         climb(x, cm.Get(), k, sizeof k);
         auto t = [&](int k2) { return k2 >= 0 ? tex[size_t(k2)].Get() : nullptr; };
         ID3D11ShaderResourceView* r[] = {t(a.color), t(a.normal), t(a.mra), t(a.color2)};

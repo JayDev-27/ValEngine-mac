@@ -33,6 +33,7 @@ void App::testSettings() {
     if (has('h')) settings.showHud = 0;
     if (has('m')) settings.showChat = 0;
     if (has('b')) settings.killBanner = 0;
+    if (test.onlyView) settings.showHud = settings.showChat = settings.showCrosshair = 0;
     settings.botsShoot = has('a');
     if (!test.crosshairCode.empty() && !parseCode(test.crosshairCode, settings.crosshairs[0], crosshairNotice))
         std::ofstream(test.folder / L"crosshair.txt") << crosshairNotice;

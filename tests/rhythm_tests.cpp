@@ -95,7 +95,11 @@ int main() {
     testCut();
     Beatmap m;
     m.title = "Canção de teste";
+#ifdef _WIN32
     m.video = pathOf("C:\\Vídeos\\a b.mp4");
+#else
+    m.video = pathOf("/Vídeos/a b.mp4");
+#endif
     m.bpm = 120;
     m.division = 2;
     m.add({OrbType::Hold, 5, .5f, .5f, 1000});
@@ -115,6 +119,10 @@ int main() {
     writes("\xEF\xBB\xBFVALBEAT1\r\nvideo clip.mp4\r\nhold 4 0.5 0.5 700\r\nnonsense\r\ntap 1 2 0.5\r\ntap x\r\n");
     verifies("reads a file written by hand", loadBeatmap(file, r, e) && r.title == "song" && r.video == folder / "clip.mp4"
         && r.orbs.size() == 2 && r.orbs[0].x == 1 && r.orbs[1].hold == 700);
+#ifndef _WIN32
+    writes("VALBEAT1\nvideo C:\\songs\\a b.mp4\n");
+    verifies("a song that comes from Windows looks for its video beside it", loadBeatmap(file, r, e) && r.video == folder / "a b.mp4");
+#endif
     writes("VALBEAT1\nvideo C:\\V\xED" "deo.mp4\n");
     verifies("another text encoding is an error, not a crash", !loadBeatmap(file, r, e) && !e.empty());
     std::filesystem::remove_all(folder);

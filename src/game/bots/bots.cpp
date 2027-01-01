@@ -1,4 +1,5 @@
 #include "game/bots/bots.h"
+#include "engine/core/dice.h"
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -154,7 +155,7 @@ bool Bots::hideout(Bot& b, const World& m, const Vec3& eye, const Vec3& p) {
 
 bool Bots::spawn(Bot& b, const World& m, const Player& player) {
     const Vec3 eye = player.pos + Vec3{0, 0, player.eye};
-    std::uniform_real_distribution<float> chance(0, 1);
+    dice::Real<float> chance(0, 1);
     auto appear = [&](const Vec3& p) {
         const int last = b.agent;
         b = {};
@@ -185,7 +186,7 @@ bool Bots::spawn(Bot& b, const World& m, const Player& player) {
         return true;
     }
     if (points_.empty()) return false;
-    std::uniform_int_distribution<size_t> u(0, points_.size() - 1);
+    dice::Int<size_t> u(0, points_.size() - 1);
     int radii = 0;  // few map searches at a time, so the frame does not stall; the rest waits for the next attempt
     for (int n = 0; n < 60 && radii < 3; n++) {
         const Vec3 p = points_[u(rng_)];
@@ -250,7 +251,7 @@ void Bots::fire(Bot& b, const World& m, const Player& player, const Vec3& from, 
     } c[] = {{eye, eye, 13, Head}, {player.pos + Vec3{0, 0, player.height * .5f}, eye - Vec3{0, 0, 38}, 19, Body},
         {player.pos + Vec3{0, 0, 14}, player.pos + Vec3{0, 0, player.height * .42f}, 14, Leg}};
     const float spread = w.shot.pellets > 1 ? curveValue(w.released.error, 0, 3) * kDegrees : 0;
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     float most = 0;
     for (int k = 0; k < w.shot.pellets; k++) {
         Vec3 way = dir;
@@ -331,7 +332,7 @@ void Bots::suspect(Bot& b, const World& m, const Player& player, float dt) {
         b.guesses = std::max(0.f, b.guesses - dt);
         return;
     }
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     if (!rules.lifelike || !rules.shootBack || b.dozes || !b.aware || !crosses || u(rng_) > kChance) return;
     const Vec3 chest{0, 0, 120}, moves = b.guessWay * kAhead;
     const RayHit wall = m.raycast(b.guess + chest, b.guess + chest + moves, true);
@@ -356,7 +357,7 @@ void Bots::snipe(Bot& b, const World& m, const Player& player, float dt) {
     constexpr float kMoving = .8f, kAimsAgain = .5f;  // share of the accuracy against who runs; seconds, when the rifle is faster than that
     b.wait = std::max(0.f, b.wait - dt);
     if (b.tSees < b.reaction * rules.slower * b.ready || b.wait > 0 || b.holdsFire) return;
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     const Vec3 from = b.j.pos + Vec3{0, 0, head(b)}, v = exposed(m, from, player, b.gun) - from;
     const bool hits = u(rng_) < (1 - (1 - b.accuracy) * rules.misses) * (horizontalSpeed(player) > 200 ? kMoving : 1);
     const float away = norm(v), off = hits ? 0 : (45 + 50 * u(rng_)) * (rng_() & 1 ? 1.f : -1.f) / away,
@@ -369,7 +370,7 @@ void Bots::snipe(Bot& b, const World& m, const Player& player, float dt) {
 // The bot reacts after seeing the player, starts with the aim far off and closes in. Fires bursts, standing still.
 void Bots::aim(Bot& b, const World& m, const Player& player, float dt) {
     const Vec3 eye = player.pos + Vec3{0, 0, player.eye}, from = b.j.pos + Vec3{0, 0, head(b)};
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     b.tFlash += dt;
     const bool blind = !b.seesPlayer && b.guesses > 0;
     if ((!b.seesPlayer && !blind) || !b.aware || !rules.shootBack || (b.holdsFire && (!rules.lifelike || isSniper(b.gun)))) {
@@ -436,7 +437,7 @@ void Bots::aim(Bot& b, const World& m, const Player& player, float dt) {
     if (u(rng_) >= kContinuous[away < 1000 ? 0 : away <= 2000 ? 1 : 2][std::min(b.nShot, 4) - 1]) {
         // longer pause after a longer burst, also a reference measurement
         b.shooting = false;
-        std::normal_distribution<float> g01;
+        dice::Normal<float> g01;
         b.wait = (b.nShot <= 3 ? .34f : b.nShot == 4 ? .6f : .78f) * std::exp(.5f * std::clamp(g01(rng_), -3.f, 3.f));
         b.side = rng_() & 1 ? 1.f : -1.f;
     }
@@ -529,7 +530,7 @@ void Bots::walk(Bot& b, const World& m, const Vec3& eye, bool looks, float dt, C
             b.going = !b.going;
             b.tSwap = 0;
             if (b.mode != Peeking) return;
-            std::uniform_real_distribution<float> u(0, 1);
+            dice::Real<float> u(0, 1);
             if (b.going) b.holds = .6f + .6f * u(rng_);
             else
                 // shows up for 150 to 500 ms, as in the drills; sometimes only shows the shoulder and goes back
@@ -575,7 +576,7 @@ void Bots::step(const World& m, const Player& player, const MovementSettings& mo
     step_++;
     unsigned n = 0;
     time_ += dt;
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     if (int(list.size()) > rules.living) list.resize(size_t(rules.living));
     while (int(list.size()) < rules.living) {
         list.emplace_back();

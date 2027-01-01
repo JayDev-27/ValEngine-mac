@@ -229,7 +229,9 @@ void App::pollHands() {
     }
     if (!handsLoad.valid() || handsLoad.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
     try {
-        weapon.hands = knife.hands = handsLoad.get();
+        // the guns of the original pack have hands shaped around each one; these are for what has none
+        if (GameReader::isOriginal(dataFolder)) freeHands = handsLoad.get();
+        else weapon.hands = knife.hands = handsLoad.get();
         if (std::exchange(agentInUse, agentLoading) != agentLoading) saveLoadout();
         if (!gameHud.art.ready() && !readingHud) {
             if (isCurrent(hudFile, HudArt::kVersion)) loadHud();

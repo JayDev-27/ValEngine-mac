@@ -151,6 +151,12 @@ std::shared_ptr<const HudPack> HudArt::read(ID3D11Device* d, const std::filesyst
             const std::string name = l.text();
             std::vector<char> data(l.count(1));
             l.copy(data.data(), data.size());
+            // the original pack does not carry letters: it names a file of the system
+            if (!data.empty() && data[0] == '/') {
+                Bytes font;
+                if (!readWhole(std::filesystem::path(std::string(data.begin(), data.end())), font)) throw std::runtime_error("missing font");
+                data.assign(font.begin(), font.end());
+            }
             const size_t face = name == "Regular" ? Regular : name == "Medium" ? Medium : name == "Bold" ? Bold : name == "Light" ? Light
                 : name == "Title" ? Title : kFaces;
             if (face == kFaces) continue;

@@ -6,6 +6,9 @@
 #include <fstream>
 #include <sstream>
 #include <shellapi.h>
+#ifndef _WIN32
+#include "platform/mac/mac_content.h"
+#endif
 
 namespace {
     std::string env(const char* name) {
@@ -75,6 +78,7 @@ namespace {
         t.updateFrom = env("VAL_UPDATE_FROM");
         t.refresh = isOn("VAL_REFRESH");
         t.shotAt = number("VAL_SHOT", 2.8);
+        t.onlyView = isOn("VAL_ONLY_VIEW");
         t.noEffects = isOn("VAL_NOFX");
         t.download = isOn("VAL_DOWNLOAD");
         t.bloom = float(number("VAL_BLOOM", -1));
@@ -118,8 +122,19 @@ Options readOptions() {
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     o.exe = exe;
+#ifndef _WIN32
+    // what is inside an application of the Mac does not change: the settings and the data go where macOS keeps those of each one
+    if (const auto folder = o.exe.parent_path(); folder.filename() == "MacOS" && folder.parent_path().filename() == "Contents")
+        if (const char* home = std::getenv("HOME")) {
+            o.exe = std::filesystem::path(home) / "Library/Application Support/ValEngine/game/ValEngine";
+            std::error_code e;
+            std::filesystem::create_directories(o.exe.parent_path(), e);
+            if (std::ifstream v(folder.parent_path() / "Resources/version.txt"); v) v >> o.version;
+            placeContent(folder.parent_path() / "Resources", o.exe.parent_path().parent_path());
+        }
+#endif
     // the data is next to the folder of the application
     if (o.map.empty() && !t.on) o.map = (o.exe.parent_path().parent_path() / L"data" / L"Menu.map").wstring();
-    std::ifstream(o.exe.parent_path() / "version.txt") >> o.version;
+    if (std::ifstream v(o.exe.parent_path() / "version.txt"); v) v >> o.version;
     return o;
 }

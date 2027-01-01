@@ -1,4 +1,5 @@
 #include "app/hud_style.h"
+#include "engine/core/system_fonts.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -18,12 +19,12 @@ namespace {
 void hud::mergeSymbols(float size) {
     ImFontConfig merge;
     merge.MergeMode = true;
-    for (const char* file : {"C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\seguisym.ttf", "C:\\Windows\\Fonts\\YuGothM.ttc"})
+    for (const char* file : fonts::kSymbols)
         if (std::filesystem::exists(file)) ImGui::GetIO().Fonts->AddFontFromFileTTF(file, size, &merge);
 }
 
 void hud::loadFonts() {
-    if (const char* heavy = "C:\\Windows\\Fonts\\impact.ttf"; std::filesystem::exists(heavy))
+    if (const char* heavy = fonts::kHeavy; std::filesystem::exists(heavy))
         numbers = ImGui::GetIO().Fonts->AddFontFromFileTTF(heavy, 32);
 }
 

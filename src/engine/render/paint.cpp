@@ -1,4 +1,5 @@
 #include "engine/render/paint.h"
+#include "engine/render/shader.h"
 #include "engine/render/texture_filter.h"
 #include <chrono>
 #include <cstring>
@@ -87,6 +88,19 @@ void readPaints(FileReader& l, std::vector<PaintCpu>& ps, size_t materials, size
     }
 }
 
+// Our own materials come as text, for when there is no game to read programs from: "hlsl:", the function, a line break and the source.
+static Microsoft::WRL::ComPtr<ID3DBlob> ownProgram(std::string_view code, const char* target) {
+    constexpr std::string_view kOwn = "hlsl:";
+    Microsoft::WRL::ComPtr<ID3DBlob> b, why;
+    const size_t line = code.find('\n');
+    if (!code.starts_with(kOwn) || line == code.npos) return b;
+    const std::string entry(code.substr(kOwn.size(), line - kOwn.size()));
+    const std::string_view source = code.substr(line + 1);
+    if (FAILED(compileShader(source.data(), source.size(), entry.c_str(), target, D3DCOMPILE_OPTIMIZATION_LEVEL3, &b, &why)))
+        throw std::runtime_error(why ? static_cast<const char*>(why->GetBufferPointer()) : "effect shader");
+    return b;
+}
+
 std::vector<Paint> Paints::create(ID3D11Device* d, const std::vector<PaintCpu>& ps,
     const std::vector<P<ID3D11ShaderResourceView>>& tex) {
     // Vertex in three parts: ours (52 bytes), the extra (64 bytes) and one of zeros for what the weapon lacks.
@@ -125,6 +139,7 @@ std::vector<Paint> Paints::create(ID3D11Device* d, const std::vector<PaintCpu>& 
         {"ATTRIBUTE", 2, F4, 0, 32, V, 0}, {"ATTRIBUTE", 3, F4, 0, 48, V, 0}, {"ATTRIBUTE", 4, F4, 0, 64, V, 0},
         {"ATTRIBUTE", 5, F4, 0, 80, V, 0}};
     std::vector<Paint> r(ps.size());
+    std::vector<P<ID3DBlob>> own;  // keeps the bytes that the two lists below point to
     std::map<std::string_view, size_t> seenV, seenP;
     for (size_t i = 0; i < ps.size(); i++) {
         const PaintCpu& o = ps[i];
@@ -140,7 +155,13 @@ std::vector<Paint> Paints::create(ID3D11Device* d, const std::vector<PaintCpu>& 
         const D3D11_INPUT_ELEMENT_DESC* ed = type == kRibbon ? ribbon : type == kSheet ? sheet : type == kMesh ? mesh : el;
         const UINT en = UINT(type == kRibbon ? std::size(ribbon) : type == kSheet ? std::size(sheet) : type == kMesh
             ? std::size(mesh) : std::size(el));
-        const std::string_view cv(o.vs.code.data(), o.vs.code.size()), cp(o.ps.code.data(), o.ps.code.size());
+        std::string_view cv(o.vs.code.data(), o.vs.code.size()), cp(o.ps.code.data(), o.ps.code.size());
+        const auto viewOf = [&](const P<ID3DBlob>& b) {
+            own.push_back(b);
+            return std::string_view(static_cast<const char*>(b->GetBufferPointer()), b->GetBufferSize());
+        };
+        if (const auto b = ownProgram(cv, "vs_5_0")) cv = viewOf(b);
+        if (const auto b = ownProgram(cp, "ps_5_0")) cp = viewOf(b);
         if (auto v = seenV.find(cv); v != seenV.end()) {
             p.vs = r[v->second].vs;
             p.il = r[v->second].il;

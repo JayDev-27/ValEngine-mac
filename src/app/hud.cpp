@@ -225,7 +225,7 @@ void App::hudBoard() {
 }
 
 void App::hudInfo() {
-    if (!gameHud.art.ready()) return;
+    if (!gameHud.art.ready() || test.onlyView) return;
     gameHud.art.begin(screenSize());
     const auto whole = [](float v) { return std::to_string(int(std::lround(v))); };
     const auto ms = [](double v) {

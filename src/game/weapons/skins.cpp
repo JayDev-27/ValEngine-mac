@@ -2,7 +2,18 @@
 #include <cstring>
 #include <fstream>
 #include <utility>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <windows.h>
+#include <csignal>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+#endif
 
 namespace fs = std::filesystem;
 
@@ -11,7 +22,11 @@ GameReader::GameReader(fs::path cache, const wchar_t* log) : cache_(std::move(ca
     GetModuleFileNameW(nullptr, p, MAX_PATH);
     std::error_code e;
     for (fs::path d = fs::path(p).parent_path(); exe_.empty(); d = d.parent_path()) {
+#ifdef _WIN32
         for (const wchar_t* r : {L"extractor/extractor.exe", L"tools/extractor/bin/Release/net10.0/extractor.exe"})
+#else
+        for (const wchar_t* r : {L"Resources/extractor/extractor", L"extractor/bin/extractor/release/extractor"})
+#endif
             if (exe_.empty() && fs::exists(d / r, e)) exe_ = d / r;
         if (d == d.parent_path()) break;
     }
@@ -22,14 +37,25 @@ GameReader::~GameReader() { stop(); }
 // only the extractor this app started
 void GameReader::stop() {
     if (process_) {
+#ifdef _WIN32
         TerminateProcess(process_, 1);
         CloseHandle(process_);
+#else
+        kill(pid_t(intptr_t(process_)), SIGKILL);
+        waitpid(pid_t(intptr_t(process_)), nullptr, 0);
+#endif
         process_ = nullptr;
     }
 }
 
+bool GameReader::isOriginal(const fs::path& data) {
+    std::error_code e;
+    return fs::exists(data / L"Original.txt", e);
+}
+
 bool GameReader::init(const std::vector<std::string>& args) {
-    if (process_ || exe_.empty()) return false;
+    if (process_ || exe_.empty() || isOriginal(cache_)) return false;
+#ifdef _WIN32
     std::wstring cmd = L"\"" + exe_.wstring() + L"\"";
     for (const auto& a : args) {
         if (a.find('"') != std::string::npos) return false;
@@ -49,6 +75,24 @@ bool GameReader::init(const std::vector<std::string>& args) {
     if (!ok) return false;
     CloseHandle(pi.hThread);
     process_ = pi.hProcess;
+#else
+    std::vector<std::string> words{exe_.string()};
+    words.insert(words.end(), args.begin(), args.end());
+    std::vector<char*> argv;
+    for (std::string& w : words) argv.push_back(w.data());
+    argv.push_back(nullptr);
+    posix_spawn_file_actions_t files;
+    posix_spawn_file_actions_init(&files);
+    posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, log_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    posix_spawn_file_actions_adddup2(&files, STDOUT_FILENO, STDERR_FILENO);
+    pid_t pid = 0;
+    const bool ok = posix_spawn(&pid, exe_.c_str(), &files, nullptr, argv.data(), environ) == 0;
+    posix_spawn_file_actions_destroy(&files);
+    if (!ok) return false;
+    setpriority(PRIO_PROCESS, id_t(pid), 10);  // behind the game
+    process_ = reinterpret_cast<void*>(intptr_t(pid));
+#endif
     lines_.clear();
     result_ = 0;
     return true;
@@ -117,10 +161,15 @@ void GameReader::readLog() {
 int GameReader::check() {
     if (!process_) return -1;
     readLog();
+#ifdef _WIN32
     if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) return 0;
     DWORD c = 1;
     GetExitCodeProcess(process_, &c);
     CloseHandle(process_);
+#else
+    int c = 1;
+    if (waitpid(pid_t(intptr_t(process_)), &c, WNOHANG) == 0) return 0;
+#endif
     process_ = nullptr;
     readLog();
     return result_ = c == 0 ? 1 : 2;
@@ -171,7 +220,7 @@ std::pair<int, int> deleteSkins(const fs::path& cache) {
     int failed = 0;
     for (const auto& f : files) {
         failed += !fs::remove(f, e);
-        fs::remove(f.native() + L".version", e);
+        fs::remove(fs::path(f) += ".version", e);
     }
     return {int(files.size()) - failed, failed};
 }

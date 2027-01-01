@@ -84,7 +84,11 @@ void App::updateButton(bool isSide) {
 
 void App::openUpdate(const std::wstring& map) {
     if (ui.quit || (ui.unattended && !test.update)) return;
+#ifdef _WIN32
     const auto launcher = options.exe.parent_path().parent_path() / L"ValEngine.exe";
     AllowSetForegroundWindow(ASFW_ANY);  // the new window comes to the front, as this one was
     if (INT_PTR(ShellExecuteW(nullptr, L"open", launcher.c_str(), (L"\"" + map + L"\" wait").c_str(), nullptr, SW_SHOWNORMAL)) > 32) ui.quit = true;
+#else
+    (void)map;  // the Mac build does not update itself
+#endif
 }

@@ -1,4 +1,5 @@
 #include "game/weapons/recoil.h"
+#include "engine/core/dice.h"
 #include <algorithm>
 #include <cmath>
 
@@ -184,7 +185,7 @@ float Recoil::sightKick() const {
 }
 
 std::vector<Deviation> Recoil::fire(const ShotState& e, bool alt, float lag) {
-    std::uniform_real_distribution<float> u(0, 1);
+    dice::Real<float> u(0, 1);
     const Deviation previousCam = rawCamera(), previousWeapon = rawWeapon();
     sightFrom_ = sightKick();
     active_ = which(e, alt);

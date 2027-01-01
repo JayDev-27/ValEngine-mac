@@ -5,6 +5,9 @@
 #include <cmath>
 #include <cstring>
 #include <d3dcompiler.h>
+#ifndef _WIN32
+#include "platform/mac/mac_letters.h"
+#endif
 
 struct Pt { float x, y; };
 using Outline = std::vector<Pt>;
@@ -15,8 +18,10 @@ struct Outlines {
 };
 
 // The shape of the letters, from a font every Windows has, already in straight lines.
+// (On the Mac: platform/mac/mac_system.mm.)
 static Outlines outlinesOf(const std::wstring& text) {
     Outlines r;
+#ifdef _WIN32
     const HDC dc = CreateCompatibleDC(nullptr);
     const HFONT font = CreateFontW(-1000, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS,
         CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
@@ -41,6 +46,14 @@ static Outlines outlinesOf(const std::wstring& text) {
     SelectObject(dc, before);
     DeleteObject(font);
     DeleteDC(dc);
+#else
+    MacLetters all = lettersOf(text);
+    r.first = all.first;
+    for (const auto& s : all.shapes) {
+        r.shapes.emplace_back();
+        for (const auto& [x, y] : s) r.shapes.back().push_back({x, y});
+    }
+#endif
     std::erase_if(r.shapes, [](const Outline& c) { return c.size() < 3; });
     return r;
 }

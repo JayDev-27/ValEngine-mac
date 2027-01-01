@@ -5,6 +5,7 @@
 #include <imgui_impl_dx11.h>
 
 Setup::Setup(const std::filesystem::path& data) : data_(data) {
+    if (GameReader::isOriginal(data)) return;
     const auto add = [&](const char* name, std::vector<std::string> args, int parts = 1) {
         const std::wstring log = L"setup" + std::to_wstring(jobs.size() + 1) + L".log";
         jobs.push_back({name, "", std::move(args), parts, 0, Waiting, std::make_unique<GameReader>(data, log.c_str())});

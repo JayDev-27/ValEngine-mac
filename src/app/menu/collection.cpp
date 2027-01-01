@@ -125,6 +125,13 @@ void App::collectionGrid() {
 void App::collectionReading(ImVec2 at, float wide) {
     HudArt& art = kit.art;
     const ImVec2 size{wide, 52};
+    if (GameReader::isOriginal(dataFolder)) {
+        for (const char* line : {"Five collections for", "every weapon, made", "for this build."}) {
+            art.text(HudArt::Regular, 9.75f, at, line, MenuKit::cream(.75f));
+            at.y += 20;
+        }
+        return;
+    }
     if (extracting == 0) {
         const float part = extraction.total ? float(extraction.doneCount) / float(extraction.total) : 0;
         std::string now = extraction.total ? std::to_string(extraction.doneCount) + " of " + std::to_string(extraction.total) + " skins" : "Listing the skins";

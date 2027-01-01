@@ -10,6 +10,9 @@ ValEngine is under the [GNU GPL 3.0](LICENSE). It uses the software below, each 
 | [Dear ImGui](https://github.com/ocornut/imgui) | MIT | input and triangles of the interface |
 | [ww2ogg](https://github.com/hcs64/ww2ogg), only its codebooks | BSD 3-Clause | sounds |
 | [NVorbis](https://github.com/NVorbis/NVorbis) | MIT | sounds |
+| [vkd3d](https://gitlab.winehq.org/wine/vkd3d) 2.2, only its shader part, with the changes of `third_party/vkd3d.patch` | LGPL 2.1 or later | shaders, in the Mac build |
+| [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | Apache 2.0 | shaders, in the Mac build |
+| [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) and [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | MIT, Apache 2.0 | building the two above |
 | [.NET](https://github.com/dotnet/runtime), inside the releases | MIT | running the extractor |
 
 CUE4Parse brings these, all in the releases:

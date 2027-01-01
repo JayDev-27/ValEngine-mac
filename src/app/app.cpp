@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/hud_style.h"
+#include "engine/core/system_fonts.h"
 #include "engine/render/shader.h"
 #include <algorithm>
 #include <random>
@@ -41,9 +42,11 @@ int App::run(HINSTANCE instance) {
     if (test.on) {
         ui.unattended = true;
         // a crash ends the test instead of opening a Windows dialog; and whoever is using the computer comes first
+#ifdef _WIN32
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
         SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+#endif
     }
     settingsFile = (options.exe.parent_path() / "settings.ini").string();
     if (!test.on) loadSettings(settings, settingsFile);
@@ -101,15 +104,19 @@ bool App::openWindow(HINSTANCE instance) {
     timeBeginPeriod(1);
     const bool isFirst = !program.window;
     if (isFirst) {
+#ifdef _WIN32
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+#endif
         ui.renderer = &renderer;
         window = program.window = createWindow(instance, !test.on || test.fullscreen);
         if (!window || !renderer.init(window)) {
             message(renderer.error(), "Video error", MB_ICONERROR);
             return false;
         }
+#ifdef _WIN32
         const RAWINPUTDEVICE rd{1, 2, 0, window};
         RegisterRawInputDevices(&rd, 1, sizeof rd);
+#endif
     } else {
         window = program.window;
         ui.quit = ui.menuOpen = ui.shopOpen = ui.holdsEscape = false;
@@ -121,7 +128,7 @@ bool App::openWindow(HINSTANCE instance) {
     ImGui::GetIO().IniFilename = nullptr;
     dpi = float(GetDpiForWindow(window)) / 96;
     MenuKit::style(dpi);
-    ImGui::GetIO().Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16);
+    ImGui::GetIO().Fonts->AddFontFromFileTTF(fonts::kText, 16);
     hud::mergeSymbols(16);  // names of songs
     hud::loadFonts();
     ImGui_ImplWin32_Init(window);

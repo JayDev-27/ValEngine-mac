@@ -1,7 +1,12 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "game/settings/keys.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "platform/mac/include/virtual_keys.h"
+#include <utility>
+#endif
 
 const std::array<ActionInfo, kActionCount> kActionInfos{{{"forward", "Forward", 'W'}, {"back", "Back", 'S'},
     {"left", "Left", 'A'}, {"right", "Right", 'D'}, {"jump", "Jump", VK_SPACE}, {"crouch", "Crouch", VK_LCONTROL},
@@ -108,11 +113,18 @@ std::string keyName(int k) {
     if (k >= VK_F1 && k <= VK_F24) return "F" + std::to_string(k - VK_F1 + 1);
     if ((k >= '0' && k <= '9') || (k >= 'A' && k <= 'Z')) return std::string(1, char(k));
     // The others change place with the keyboard: what is printed on it applies.
+#ifdef _WIN32
     const UINT c = MapVirtualKeyW(UINT(k), MAPVK_VK_TO_CHAR) & 0x7FFF;
     if (c > 32) {
         const wchar_t w = wchar_t(c);
         char b[8]{};
         if (WideCharToMultiByte(CP_UTF8, 0, &w, 1, b, 7, nullptr, nullptr)) return b;
     }
+#else
+    constexpr std::pair<int, char> kPrinted[]{{VK_OEM_1, ';'}, {VK_OEM_PLUS, '='}, {VK_OEM_COMMA, ','}, {VK_OEM_MINUS, '-'},
+        {VK_OEM_PERIOD, '.'}, {VK_OEM_2, '/'}, {VK_OEM_3, '`'}, {VK_OEM_4, '['}, {VK_OEM_5, '\\'}, {VK_OEM_6, ']'}, {VK_OEM_7, '\''}};
+    for (const auto& [key, printed] : kPrinted)
+        if (key == k) return std::string(1, printed);
+#endif
     return "Key " + std::to_string(k);
 }

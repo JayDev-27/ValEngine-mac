@@ -7,7 +7,7 @@ void App::renderWorld(bool advance) {
     if (level.hasMap) {
         scene.draw(renderer, view, light);
         if (!level.glass.empty()) glass.draw(renderer, view, level.map.sun);
-        if (level.sign) sign.draw(renderer, view, light.exposure, float(time));
+        if (level.sign && !test.onlyView) sign.draw(renderer, view, light.exposure, float(time));
     }
     else if (rhythm) rhythm->draw(renderer, view, light.exposure);
     else {
@@ -27,13 +27,14 @@ void App::renderWorld(bool advance) {
     const SpikeView::Frame inHands{camera, light, air, sunVisible, sun, reflection, advance ? dt : 0.f, settings.leftHanded > 0};
     spikeView.draw(renderer, spikeFrame);
     if (usesAbilities()) abilityView.draw(renderer, spikeFrame, *abilities, shown.pos);
-    if (defuse.since >= 0 && weapon.hands && spikeView.isReady() && !editor && !bots.fallen)
-        spikeView.drawHands(renderer, inHands, *weapon.hands, defuse.since, defuse.leaves,
+    const std::shared_ptr<const Hands>& hands = weapon.hands ? weapon.hands : freeHands;
+    if (defuse.since >= 0 && hands && spikeView.isReady() && !editor && !bots.fallen)
+        spikeView.drawHands(renderer, inHands, *hands, defuse.since, defuse.leaves,
             spikeHere() ? spikeHere()->progress() : 0);
-    else if (abilityInHand() && abilityView.isReady() && weapon.hands && !bots.fallen)
-        abilityView.drawHands(renderer, inHands, *weapon.hands, *abilities,
+    else if (abilityInHand() && abilityView.isReady() && hands && !bots.fallen)
+        abilityView.drawHands(renderer, inHands, *hands, *abilities,
             handsPace, slowly || player.height < settings.mov.height - 1, player.onGround);
-    else if (!editor && !bots.fallen && !level.isMenu) (hand == 2 ? knife : weapon).draw(renderer, view, light, air, sunVisible, sun);
+    else if (!editor && !bots.fallen && !level.isMenu && !test.onlyView) (hand == 2 ? knife : weapon).draw(renderer, view, light, air, sunVisible, sun);
     if (usesAbilities() && !bots.fallen) abilityView.drawOver(renderer, spikeFrame);
     renderShowcase(light.exposure);
     const bool raw = Scene::study() > 0 && Scene::study() < 10;

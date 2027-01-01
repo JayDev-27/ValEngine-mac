@@ -1,4 +1,5 @@
 #include "engine/core/safe_file.h"
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -11,3 +12,17 @@ bool settleFile(const std::filesystem::path& fresh, const std::filesystem::path&
     CloseHandle(h);
     return written && MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
+#else
+#include <fcntl.h>
+#include <unistd.h>
+
+bool settleFile(const std::filesystem::path& fresh, const std::filesystem::path& file) {
+    const int f = open(fresh.c_str(), O_RDWR | O_CLOEXEC);
+    if (f < 0) return false;
+    const bool written = fsync(f) == 0;
+    close(f);
+    std::error_code e;
+    if (written) std::filesystem::rename(fresh, file, e);
+    return written && !e;
+}
+#endif

@@ -16,6 +16,6 @@
   </ItemGroup>
   <!-- CUE4Parse goes on without its native part when it cannot build it; the animations need it -->
   <Target Name="NeedNatives" AfterTargets="Build">
-    <Error Condition="!Exists('$(OutDir)CUE4Parse-Natives.dll')" Text="CUE4Parse-Natives.dll was not built: run tools/dev.ps1 setup" />
+    <Error Condition="!Exists('$(OutDir)CUE4Parse-Natives.dll') And !Exists('$(OutDir)CUE4Parse-Natives.dylib')" Text="CUE4Parse-Natives.dll was not built: run tools/dev.ps1 setup" />
   </Target>
 </Project>

@@ -1,4 +1,7 @@
 build/
+!/third_party/vkd3d/build/
+/shaders/
+__pycache__/
 /ValEngine.exe
 data/
 bin/

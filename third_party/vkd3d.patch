@@ -1,0 +1,161 @@
+--- a/libs/vkd3d-shader/hlsl_codegen.c
++++ b/libs/vkd3d-shader/hlsl_codegen.c
+@@ -10144,13 +10144,68 @@
+     }
+ 
+     return NULL;
++}
++
++/* ValEngine: what became of each node already visited. Expressions share their
++ * operands, and without this the walk takes time exponential in their depth. */
++struct conditional_memo
++{
++    struct conditional_memo_entry
++    {
++        const struct hlsl_ir_node *node;
++        struct hlsl_ir_node *result;
++    } *entries;
++    size_t count, capacity; /* a power of two, or 0 */
++};
++
++static struct conditional_memo_entry *conditional_memo_slot(const struct conditional_memo *memo,
++        const struct hlsl_ir_node *node)
++{
++    size_t i = ((uintptr_t)node >> 4) * 2654435761u;
++
++    for (;; ++i)
++    {
++        struct conditional_memo_entry *e = &memo->entries[i & (memo->capacity - 1)];
++
++        if (!e->node || e->node == node)
++            return e;
++    }
++}
++
++static void conditional_memo_add(struct conditional_memo *memo,
++        const struct hlsl_ir_node *node, struct hlsl_ir_node *result)
++{
++    struct conditional_memo_entry *e;
++
++    if (memo->count * 2 >= memo->capacity)
++    {
++        struct conditional_memo bigger = {NULL, memo->count, memo->capacity ? memo->capacity * 2 : 64};
++        size_t i;
++
++        /* Remembering less is only slower. */
++        if (!(bigger.entries = vkd3d_calloc(bigger.capacity, sizeof(*bigger.entries))))
++            return;
++        for (i = 0; i < memo->capacity; ++i)
++        {
++            if (memo->entries[i].node)
++                *conditional_memo_slot(&bigger, memo->entries[i].node) = memo->entries[i];
++        }
++        vkd3d_free(memo->entries);
++        *memo = bigger;
++    }
++
++    e = conditional_memo_slot(memo, node);
++    if (!e->node)
++        ++memo->count;
++    e->node = node;
++    e->result = result;
+ }
+ 
+ /* Replaces all conditionals in an expression chain of the form (cond ? x : y)
+  * with x or y, assuming cond = cond_value. */
+ static struct hlsl_ir_node *evaluate_conditionals_recurse(struct hlsl_ctx *ctx,
+         struct hlsl_block *block, const struct hlsl_ir_node *cond, bool cond_value,
+-        struct hlsl_ir_node *instr, const struct vkd3d_shader_location *loc)
++        struct hlsl_ir_node *instr, const struct vkd3d_shader_location *loc, struct conditional_memo *memo)
+ {
+     struct hlsl_ir_node *operands[HLSL_MAX_OPERANDS] = {0};
+     struct hlsl_ir_expr *expr;
+@@ -10162,12 +10217,22 @@
+         return NULL;
+     expr = hlsl_ir_expr(instr);
+ 
++    if (memo->capacity)
++    {
++        const struct conditional_memo_entry *known = conditional_memo_slot(memo, instr);
++
++        if (known->node)
++            return known->result;
++    }
++
+     if (expr->op == HLSL_OP3_TERNARY && nodes_are_equivalent(ctx, cond, expr->operands[0].node))
+     {
+         struct hlsl_ir_node *x = cond_value ? expr->operands[1].node : expr->operands[2].node;
+ 
+-        res = evaluate_conditionals_recurse(ctx, block, cond, cond_value, x, loc);
+-        return res ? res : x;
++        res = evaluate_conditionals_recurse(ctx, block, cond, cond_value, x, loc, memo);
++        res = res ? res : x;
++        conditional_memo_add(memo, instr, res);
++        return res;
+     }
+ 
+     for (i = 0; i < HLSL_MAX_OPERANDS; ++i)
+@@ -10175,7 +10240,7 @@
+         if (!expr->operands[i].node)
+             break;
+ 
+-        operands[i] = evaluate_conditionals_recurse(ctx, block, cond, cond_value, expr->operands[i].node, loc);
++        operands[i] = evaluate_conditionals_recurse(ctx, block, cond, cond_value, expr->operands[i].node, loc, memo);
+ 
+         if (operands[i])
+             progress = true;
+@@ -10183,15 +10248,18 @@
+             operands[i] = expr->operands[i].node;
+     }
+ 
++    res = NULL;
+     if (progress)
+-        return hlsl_block_add_expr(ctx, block, expr->op, operands, expr->node.data_type, loc);
++        res = hlsl_block_add_expr(ctx, block, expr->op, operands, expr->node.data_type, loc);
+ 
+-    return NULL;
++    conditional_memo_add(memo, instr, res);
++    return res;
+ }
+ 
+ static struct hlsl_ir_node *fold_conditional_identities(struct hlsl_ctx *ctx,
+         struct hlsl_ir_node *instr, struct hlsl_block *block)
+ {
++    struct conditional_memo memo_x = {0}, memo_y = {0};
+     struct hlsl_ir_node *c, *x, *y, *res_x, *res_y;
+     struct hlsl_ir_expr *expr, *ec;
+ 
+@@ -10244,8 +10312,10 @@
+     if (ec && ec->op == HLSL_OP1_LOGIC_NOT)
+         return hlsl_add_conditional(ctx, block, ec->operands[0].node, y, x);
+ 
+-    res_x = evaluate_conditionals_recurse(ctx, block, c, true, x, &instr->loc);
+-    res_y = evaluate_conditionals_recurse(ctx, block, c, false, y, &instr->loc);
++    res_x = evaluate_conditionals_recurse(ctx, block, c, true, x, &instr->loc, &memo_x);
++    res_y = evaluate_conditionals_recurse(ctx, block, c, false, y, &instr->loc, &memo_y);
++    vkd3d_free(memo_x.entries);
++    vkd3d_free(memo_y.entries);
+     if (res_x || res_y)
+         return hlsl_add_conditional(ctx, block, c, res_x ? res_x : x, res_y ? res_y : y);
+ 
+--- a/libs/vkd3d-shader/hlsl.y
++++ b/libs/vkd3d-shader/hlsl.y
+@@ -6261,7 +6261,7 @@
+             hlsl_get_scalar_type(ctx, HLSL_TYPE_FLOAT), loc);
+ 
+     if (offset_dim && params->args_count > 3)
+-        load_params.texel_offset = add_implicit_conversion(ctx, block, params->args[2],
++        load_params.texel_offset = add_implicit_conversion(ctx, block, params->args[3],
+                 hlsl_get_vector_type(ctx, HLSL_TYPE_INT, offset_dim), loc);
+ 
+     if (params->args_count > 3 + !!offset_dim)
+@@ -6269,7 +6269,8 @@
+     if (params->args_count > 4 + !!offset_dim)
+         hlsl_fixme(ctx, loc, "Tiled resource status argument.");
+ 
+-    load_params.format = object_type->e.resource.format;
++    /* ValEngine: a comparison gives a single number, whatever the texture has. */
++    load_params.format = hlsl_get_scalar_type(ctx, object_type->e.resource.format->e.numeric.type);
+     load_params.resource = object;
+     load_params.sampler = params->args[0];
+     hlsl_block_add_resource_load(ctx, block, &load_params, loc);

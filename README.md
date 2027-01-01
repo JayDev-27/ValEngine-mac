@@ -103,6 +103,26 @@ powershell -ExecutionPolicy Bypass -File tools/dev.ps1 build
 
 Then open `ValEngine.exe`, which the build leaves in the folder of the project. `dev.ps1 package` makes the same `.zip` of a release, in `build/package`.
 
+### On a Mac
+
+This fork also runs on Macs with Apple silicon and macOS 14 or later. Direct3D 11 is drawn with Metal, and XAudio2 is played with Core Audio.
+It needs Apple's command line tools and, to make the content, Python 3 with numpy (`python3 -m pip install numpy`).
+
+```sh
+make -j6 game          # build/mac/app/ValEngine
+make -j3 test          # the rules, the shaders, the graphics and the sound
+mkdir -p build/original/data
+(cd tools/mac && python3 -m original ../../build/original/data)
+python3 tools/mac/views.py build/original/data
+(cd tools/mac && python3 -m original ../../build/original/data hud)
+python3 tools/mac/package.py   # build/ValEngine.app
+```
+
+The maps (Saltlantern and Sunquarry), the weapons and their skins, the bot, the abilities and the sounds of this build are original and made by the
+code in `tools/mac/original`: nothing is read from VALORANT. The application copies them to `~/Library/Application Support/ValEngine` when it first opens.
+
+Still missing on the Mac: playing online, updates by themselves, and reading the files of VALORANT. The application is signed only for the computer that built it.
+
 ## Structure
 
 - `src/engine`: video, sound, collision and files

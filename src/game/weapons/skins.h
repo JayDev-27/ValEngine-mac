@@ -11,6 +11,8 @@ public:
     ~GameReader();
     explicit GameReader(std::filesystem::path cache, const wchar_t* log = L"read.log");
     bool available() const { return !exe_.empty(); }
+    // What is in the folder was made by tools/mac/original: there is nothing to read from the game, and nothing of it may be deleted.
+    static bool isOriginal(const std::filesystem::path& data);
     bool init(const std::vector<std::string>& args);  // false if a read is already in progress or if it did not start
     void stop();  // ends the read; what was already saved stays
     int check();  // -1 nothing, 0 reading, 1 finished well, 2 failed

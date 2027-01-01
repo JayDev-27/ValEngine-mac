@@ -10,7 +10,7 @@ cbuffer Q : register(b0) {
 };
 
 cbuffer O : register(b1) { row_major float4x4 bone[160]; };
-cbuffer M : register(b2) { float4 tint, uses; };
+cbuffer M : register(b2) { float4 tint, uses, own; };  // own: finish, seconds, strength of its light
 Texture2D tColor : register(t0);
 Texture2D tNor : register(t1);
 Texture2D tMra : register(t2);
@@ -34,7 +34,82 @@ V vs(float3 p : P, float3 n : N, float2 uv : T, uint4 o : O, float4 k : K) {
     return r;
 }
 
+// ---- The finishes of the original content (tools/mac/original), which draw with true relief and reflections.
+float soft(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    f = f * f * (3 - 2 * f);
+    float4 h = frac(sin(float4(dot(i, float2(127.1, 311.7)), dot(i + float2(1, 0), float2(127.1, 311.7)), dot(i + float2(0, 1), float2(127.1, 311.7)),
+        dot(i + 1, float2(127.1, 311.7)))) * 43758.5453);
+    return lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+}
+
+float flow(float2 p) { return soft(p) * .55 + soft(p * 2.1 + 7) * .3 + soft(p * 4.3 + 3) * .15; }
+
+// A bright sky with two long clouds of light, over a warm floor.
+float3 studio(float3 r, float rough) {
+    float w = .04 + rough * .9;
+    float3 c = lerp(float3(.10, .085, .075), float3(.26, .32, .43), smoothstep(-.12 - w, .30 + w, r.z));
+    c += float3(1.05, .98, .9) * smoothstep(w, 0, abs(r.z - .10)) * .28 * (1 - rough * .6);
+    float a = atan2(r.y, r.x);
+    c += float3(1.9, 1.85, 1.75) * smoothstep(.16 + w, .10 - w * .2, abs(r.z - .62)) * smoothstep(-.2 - w, .5 + w, cos(a * 2 + .6)) * (1 - rough * .75);
+    return c;
+}
+
+float3 rainbow(float x) { return saturate(.5 + .5 * cos(6.2832 * (x + float3(0, .33, .62)))); }
+
+float4 finish(V i) {
+    float4 t = uses.x > 0 ? tColor.Sample(s0, i.uv) : 1;
+    if (uses.w == 1) clip(t.a - .33);
+    float3 n = normalize(i.n), v = normalize(eye.xyz - i.w);
+    if (dot(n, v) < 0) n = -n;
+    float3 flat = n;
+    if (uses.y > 0) {
+        float2 q = tNor.Sample(s0, i.uv).xy * 2 - 1;
+        float3 dp1 = ddx(i.w), dp2 = ddy(i.w);
+        float2 d1 = ddx(i.uv), d2 = ddy(i.uv);
+        float3 a = cross(dp2, n), b = cross(n, dp1), T = a * d1.x + b * d2.x, B = a * d1.y + b * d2.y;
+        float k = max(dot(T, T), dot(B, B));
+        if (k > 1e-14) n = normalize((T * q.x + B * q.y) / sqrt(k) + n * sqrt(saturate(1 - dot(q, q))));
+    }
+    float3 m = uses.z > 0 ? tMra.Sample(s0, i.uv).rgb : float3(0, .55, 1), color = t.rgb * tint.rgb;
+    float nv = clamp(dot(n, v), 1e-3, 1), kind = own.x, time = own.y;
+    if (kind == 3) {  // pearl: the color turns with the eye
+        float3 p = rainbow(nv * 1.15 + flow(i.uv * 2 + time * .03) * .8 + time * .02);
+        p = p * p * float3(.42, .55, .95) + float3(.02, .03, .07);
+        color = lerp(color, p * .62, t.a);
+    }
+    float rough = clamp(m.g, .06, 1), a2 = pow(rough, 4);
+    float3 H = normalize(sun.xyz + v), F0 = lerp(.045, color, m.r), ref = reflect(-v, n);
+    float nh = saturate(dot(n, H)), nl = saturate(dot(n, sun.xyz)), D = a2 / (3.14159 * pow(nh * nh * (a2 - 1) + 1, 2)),
+        g = .25 / (lerp(rough * .5, 1, nl) * lerp(rough * .5, 1, nv) + 1e-3);
+    float3 solar = float3(1, .86, .68) * nl * sun.w * light.x * 1.7;
+    float3 sky = lerp(float3(.22, .19, .17), float3(.56, .61, .72), n.z * .5 + .5) * light.y;
+    float3 edge = F0 + (max(1 - rough, F0) - F0) * pow(1 - nv, 5);
+    float3 c = color * (1 - m.r) * (sky * 1.05 * m.b + solar) + solar * min(D * g, 30) * F0 + studio(ref, rough) * edge * light.y * m.b * .95;
+    if (kind >= 4 && kind < 6) {  // varnish over the paint
+        float f = .04 + .96 * pow(1 - saturate(dot(flat, v)), 5), fh = saturate(dot(flat, H));
+        c = c * (1 - f) + studio(reflect(-v, flat), .05) * f * light.y + solar * pow(fh, 900) * 6;
+    }
+    if (tint.a > 0) {
+        float3 e = tAem.Sample(s0, i.uv).rgb;
+        float k = 1;
+        if (kind == 2) {  // embers: the heat walks through the cracks
+            float heat = flow(i.uv * 2.2 + float2(time * .10, -time * .06));
+            k = .35 + 2.4 * smoothstep(.34, .74, heat);
+            e = e * lerp(float3(1, .30, .06), float3(1, .78, .36), smoothstep(.5, .85, heat));
+        } else if (kind == 4) k = .5 + 1.1 * smoothstep(.35, .75, flow(i.uv * 1.4 + float2(-time * .16, time * .05)));  // the tide
+        else if (kind == 3) {
+            k = .7 + .9 * smoothstep(.3, .8, flow(i.uv * 1.2 + time * .12));
+            e *= rainbow(flow(i.uv * .8 + time * .05) * 1.6 + time * .04) * .8 + .35;
+        } else k = .85 + .25 * sin(time * 2.2);
+        c += e * k * own.z;
+    }
+    if (tint.a < 0) c += t.rgb * tint.rgb * (1.5 + .25 * sin(time * 2.6));
+    return float4(c * 1.05, 1);
+}
+
 float4 ps(V i) : SV_Target {
+    if (own.x > 0) return finish(i);
     float4 t = uses.x > 0 ? tColor.Sample(s0, i.uv) : 1;
     if (uses.w == 1) clip(t.a - .33);
     float3 n = normalize(i.n), v = normalize(eye.xyz - i.w);

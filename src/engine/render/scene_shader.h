@@ -70,6 +70,7 @@ V vs(E q) {
     o.id = q.id;
     o.l = q.l * e.lightUv.xy + e.lightUv.zw;
     o.color = e.colors >= 0 ? colors[e.colors + q.v] : float4(1, 1, 1, 1);
+    if (op.x & 8388608) o.color = float4(o.color.rgb * o.color.a * 8, 1);  // light, and not a color: see lit
     float3 x = float3(e.a.x, e.b.x, e.c.x), y = float3(e.a.y, e.b.y, e.c.y), z = float3(e.a.z, e.b.z, e.c.z);
     float d = dot(cross(x, y), z) < 0 ? -1 : 1;  // cofactors: correct normal with scale and mirroring
     o.n = d * (cross(y, z) * q.n.x + cross(z, x) * q.n.y + cross(x, y) * q.n.z);
@@ -108,7 +109,47 @@ float3 bakedLight(Piece e, float2 uv) {
     return max(0, (exp2(a.w * e.e0.w + e.s0.w) - .01858136) * (a.rgb * a.rgb * e.e0.rgb + e.s0.rgb));
 }
 
+// Maps made with the original content (tools/mac/original) have relief and roughness, and the light that reached each corner after
+// touching the other walls is in the colors of the corners. xa: the sky above; xb: the light that comes back from the ground.
+float3 around(float3 r, float rough) {
+    float3 horizon = nv1.rgb * 1.15;
+    float up = r.z / (1 + rough * .8);
+    return up > 0 ? lerp(horizon, xa.rgb, pow(saturate(up), .5)) : lerp(horizon * .55, xb.rgb, saturate(-up * 3));
+}
+
+float4 lit(V i) {
+    float4 t = uses.x > 0 ? tColor.Sample(s0, i.uv) : float4(1, 1, 1, 1);
+    if (uses.w == 1) clip(t.a - .4);
+    float3 flat = normalize(i.n), v = normalize(eye.xyz - i.w), n = flat;
+    if (dot(flat, v) < 0 && uses.w == 1) flat = n = -flat;
+    if (uses.y > 0) {
+        float2 q = (tNor.Sample(s0, i.uv).xy * 2 - 1) * xl.x;
+        float3 dp1 = ddx(i.w), dp2 = ddy(i.w);
+        float2 d1 = ddx(i.uv), d2 = ddy(i.uv);
+        float3 a = cross(dp2, flat), b = cross(flat, dp1), T = a * d1.x + b * d2.x, B = a * d1.y + b * d2.y;
+        float k = max(dot(T, T), dot(B, B));
+        if (k > 1e-14) n = normalize((T * q.x + B * q.y) / sqrt(k) + flat * sqrt(saturate(1 - dot(q, q))));
+    }
+    float3 m = uses.z > 0 ? tMra.Sample(s0, i.uv).rgb : float3(0, .8, 1), color = t.rgb * tint.rgb, bounced = i.color.rgb;
+    float rough = clamp(m.g, .08, 1), a2 = pow(rough, 4), nv = clamp(dot(n, v), 1e-3, 1);
+    float3 H = normalize(sun.xyz + v), F0 = lerp(.04, color, m.r);
+    float nh = saturate(dot(n, H)), nl = saturate(dot(n, sun.xyz)), s = shadow(i.w, flat) * step(0, dot(flat, sun.xyz) + (uses.w == 1 ? 1 : 0));
+    float D = a2 / (3.14159 * pow(nh * nh * (a2 - 1) + 1, 2)), g = .25 / (lerp(rough * .5, 1, nl) * lerp(rough * .5, 1, nv) + 1e-3);
+    float3 F = F0 + (1 - F0) * pow(1 - saturate(dot(v, H)), 5);
+    float3 solar = sunColor.rgb * light.x * s;
+    // the relief also catches the light of the sky, which comes mostly from above and from the front of the wall
+    float3 from = normalize(flat + float3(0, 0, .7));
+    float3 ambient = bounced * light.y * m.b * saturate(1 + 1.1 * (dot(n, from) - dot(flat, from)));
+    float through = uses.w == 1 ? saturate(-dot(n, sun.xyz)) * .55 : 0;
+    float3 c = color * (1 - m.r) * (ambient + solar * (nl + through)) + solar * nl * min(D * g, 24) * F;
+    float open = saturate(dot(bounced, float3(.3, .59, .11)) * 1.5) * m.b;
+    float3 edge = F0 + (max(1 - rough, F0) - F0) * pow(1 - nv, 5);
+    c += around(reflect(-v, n), rough) * edge * open * light.y;
+    return float4(fog(c, i.w), 1);
+}
+
 float4 ps(V i, bool front : SV_IsFrontFace) : SV_Target {
+    if (op.x & 8388608) return lit(i);
     if ((op.x & 4194304) && front != (i.mirrored != 0)) discard;
     Piece e = pieces[i.id];
     float4 t = uses.x > 0 ? tColor.Sample(s0, i.uv) : float4(1, 1, 1, 1);

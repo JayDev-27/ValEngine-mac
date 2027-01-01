@@ -521,6 +521,7 @@ private:
     std::vector<Agent> agents;
     std::string agentInUse = "Wushu", agentLoading;  // Wushu: the name Jett has in the files
     std::future<std::shared_ptr<const Hands>> handsLoad;
+    std::shared_ptr<const Hands> freeHands;  // of the original pack: for the abilities and the spike
 
     // Player
     Player player, previousPlayer;

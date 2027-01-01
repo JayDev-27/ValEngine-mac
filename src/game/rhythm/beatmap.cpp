@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 
 static const char kTag[] = "VALBEAT1";
 static constexpr double kShortestCut = 1;  // seconds of song left by a cut
@@ -54,6 +55,31 @@ double Beatmap::snap(double time) const {
     return std::max(0., firstBeat + std::round((time - firstBeat) / step) * step);
 }
 
+// The paths of Windows refuse by themselves what is not UTF-8; the others take anything.
+static bool isUtf8(const std::string& text) {
+    for (size_t i = 0; i < text.size();) {
+        const auto at = [&](size_t k) { return k < text.size() ? static_cast<unsigned char>(text[k]) : 0u; };
+        const unsigned c = at(i);
+        const size_t more = c < 0x80 ? 0 : c >= 0xC2 && c < 0xE0 ? 1 : c >= 0xE0 && c < 0xF0 ? 2 : c >= 0xF0 && c < 0xF5 ? 3 : 9;
+        if (more == 9) return false;
+        for (size_t k = 1; k <= more; k++)
+            if ((at(i + k) & 0xC0) != 0x80) return false;
+        const unsigned second = at(i + 1);
+        if ((c == 0xE0 && second < 0xA0) || (c == 0xED && second > 0x9F) || (c == 0xF0 && second < 0x90) || (c == 0xF4 && second > 0x8F)) return false;
+        i += more + 1;
+    }
+    return true;
+}
+
+// A song made on Windows has the path of its video there ("C:\\songs\\a.mp4"). Elsewhere only its name says something.
+static std::filesystem::path videoOf(const std::string& text) {
+#ifndef _WIN32
+    const bool hasDrive = text.size() > 2 && text[1] == ':' && (text[2] == '\\' || text[2] == '/');
+    if (hasDrive || text.starts_with("\\\\")) return pathOf(text.substr(text.find_last_of("\\/") + 1));
+#endif
+    return pathOf(text);
+}
+
 static bool readBeatmap(const std::filesystem::path& file, Beatmap& map, std::string& error) {
     std::ifstream in(file);
     std::string line;
@@ -76,7 +102,10 @@ static bool readBeatmap(const std::filesystem::path& file, Beatmap& map, std::st
         };
         const std::string rest = line.size() > name.size() ? line.substr(name.size() + 1) : "";
         if (name == "title") m.title = rest;
-        else if (name == "video") m.video = pathOf(rest);
+        else if (name == "video") {
+            if (!isUtf8(rest)) throw std::runtime_error("not UTF-8");
+            m.video = videoOf(rest);
+        }
         else if (name == "approach") number(m.approach, 200, 3000);
         else if (name == "size") number(m.size, .03f, .25f);
         else if (name == "perfect") number(m.perfect, 10, 300);

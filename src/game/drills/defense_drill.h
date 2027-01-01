@@ -4,6 +4,7 @@
 // defusing it. Of those who hear the defuse one comes to the spike, and others to where they see it from.
 #pragma once
 #include "game/drills/drill.h"
+#include "engine/core/dice.h"
 #include "game/drills/drill_plan.h"
 #include "game/drills/instincts.h"
 #include "game/drills/spike_routes.h"
@@ -73,7 +74,7 @@ private:
     void goToSpike(Actor& a, const Bot& b, float dt);
     bool takePost(Actor& a, const Bot& b);
     std::optional<size_t> draw(const std::vector<Bot>& list, const Vec3& eye);
-    float between(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng_); }
+    float between(float a, float b) { return dice::Real<float>(a, b)(rng_); }
 
     DrillPlan plan_;
     const World* world_;
